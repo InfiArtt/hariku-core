@@ -37,6 +37,8 @@ env:
 jobs:
   build-and-release:
     runs-on: windows-latest
+    permissions:
+      contents: write      # to tag a manual release in this repo
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -200,3 +202,22 @@ jobs:
               -f message="Release $v" -f content="$content" -f branch=main
           fi
           echo "Published Hariku $v"
+
+      # A manual run has no tag yet, and hariku-sdk's daily sync needs one here
+      # for every release. A tag made with github.token doesn't start this
+      # workflow again, so the release isn't built and published twice.
+      - name: Tag a manual release in this repo
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.ver.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already a tag here; left as it is."
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+            echo "Tagged $GITHUB_SHA as $TAG."
+          fi
